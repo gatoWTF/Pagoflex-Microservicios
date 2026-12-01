@@ -4,8 +4,13 @@ import com.pagoflex.usuarios.client.CompromisoClient;
 import com.pagoflex.usuarios.client.RolClient;
 import com.pagoflex.usuarios.dto.ActualizarUsuarioRequest;
 import com.pagoflex.usuarios.dto.CambiarContrasenaRequest;
+import com.pagoflex.usuarios.dto.ConfirmarRecuperacionRequest;
 import com.pagoflex.usuarios.dto.ContactoRequest;
+import com.pagoflex.usuarios.dto.CuentaInternaRequest;
+import com.pagoflex.usuarios.dto.FotoArchivo;
 import com.pagoflex.usuarios.dto.LoginRequest;
+import com.pagoflex.usuarios.dto.RecuperacionRequest;
+import com.pagoflex.usuarios.dto.RecuperacionResponse;
 import com.pagoflex.usuarios.dto.RegistroRequest;
 import com.pagoflex.usuarios.dto.RolDto;
 import com.pagoflex.usuarios.dto.TitularResponse;
@@ -18,8 +23,15 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
+import java.security.SecureRandom;
+import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
@@ -31,10 +43,17 @@ public class UsuarioService {
     private static final Pattern PATRON_CORREO =
             Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}$");
 
+    static final int MINUTOS_CODIGO = 10;
+    static final int INTENTOS_MAXIMOS = 5;
+    static final long TAMANO_MAXIMO_FOTO = 2L * 1024 * 1024;
+    static final String MENSAJE_RECUPERACION = "Si el correo está registrado, te enviamos un código de verificación";
+
     private final UsuarioRepository usuarioRepository;
     private final RolClient rolClient;
     private final CompromisoClient compromisoClient;
     private final PasswordEncoder passwordEncoder;
+    private final FotoAlmacen fotoAlmacen;
+    private final SecureRandom azar = new SecureRandom();
 
     public UsuarioResponse obtener(Long id) {
         return aRespuesta(buscar(id));
@@ -50,33 +69,37 @@ public class UsuarioService {
     }
 
     public UsuarioResponse registrar(RegistroRequest datos) {
-        if (vacio(datos.nombre()) || vacio(datos.rut()) || vacio(datos.correo())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nombre, RUT y correo son obligatorios");
-        }
-        validarNombreYCorreo(datos.nombre(), datos.correo());
-        if (!Rut.valido(datos.rut())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "RUT no válido");
-        }
-        validarContrasena(datos.contrasena());
-
-        String correo = limpiarCorreo(datos.correo());
-        String rut = datos.rut().trim().toUpperCase();
-        if (usuarioRepository.existsByCorreo(correo)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una cuenta con este correo");
-        }
-        if (buscarPorRut(rut).isPresent()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una cuenta con este RUT");
-        }
+        validarCuentaNueva(datos.nombre(), datos.rut(), datos.correo(), datos.contrasena());
         validarRol(RolId.USUARIO_FINAL);
+        return aRespuesta(usuarioRepository.save(nuevaCuenta(
+                datos.nombre(), datos.rut(), datos.correo(), datos.contrasena(), RolId.USUARIO_FINAL, null)));
+    }
 
-        Usuario nuevo = Usuario.builder()
-                .nombre(datos.nombre().trim())
-                .rut(rut)
-                .correo(correo)
-                .contrasena(passwordEncoder.encode(datos.contrasena()))
-                .rolId(RolId.USUARIO_FINAL)
-                .build();
-        return aRespuesta(usuarioRepository.save(nuevo));
+    public UsuarioResponse crearCuentaInterna(CuentaInternaRequest datos) {
+        validarAdministrador(datos.adminId());
+        if (!RolId.EJECUTIVO.equals(datos.rolId()) && !RolId.AGENTE.equals(datos.rolId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Solo se pueden crear cuentas de ejecutivo o de agente");
+        }
+        String empresa = null;
+        if (RolId.EJECUTIVO.equals(datos.rolId())) {
+            if (vacio(datos.empresaCodigo())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Elige la empresa del ejecutivo");
+            }
+            empresa = datos.empresaCodigo().trim().toUpperCase();
+        }
+        validarCuentaNueva(datos.nombre(), datos.rut(), datos.correo(), datos.contrasena());
+        validarRol(datos.rolId());
+        return aRespuesta(usuarioRepository.save(nuevaCuenta(
+                datos.nombre(), datos.rut(), datos.correo(), datos.contrasena(), datos.rolId(), empresa)));
+    }
+
+    public List<UsuarioResponse> listarCuentasInternas(Long adminId) {
+        validarAdministrador(adminId);
+        Map<Long, String> nombresDeRol = new HashMap<>();
+        return usuarioRepository.findByRolIdInOrderByNombreAsc(List.of(RolId.EJECUTIVO, RolId.AGENTE)).stream()
+                .map(usuario -> aRespuesta(usuario,
+                        nombresDeRol.computeIfAbsent(usuario.getRolId(), this::nombreDelRol)))
+                .toList();
     }
 
     public UsuarioResponse iniciarSesion(LoginRequest datos) {
@@ -128,6 +151,37 @@ public class UsuarioService {
         return aRespuesta(usuarioRepository.save(usuario));
     }
 
+    public UsuarioResponse guardarFoto(Long id, MultipartFile archivo) {
+        Usuario usuario = buscar(id);
+        if (archivo == null || archivo.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Elige una imagen");
+        }
+        String tipo = archivo.getContentType();
+        if (!"image/jpeg".equals(tipo) && !"image/png".equals(tipo)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La foto debe ser JPG o PNG");
+        }
+        if (archivo.getSize() > TAMANO_MAXIMO_FOTO) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La foto no puede pesar más de 2 MB");
+        }
+
+        String extension = "image/png".equals(tipo) ? "png" : "jpg";
+        String ruta = fotoAlmacen.guardar(usuario.getId(), leerBytes(archivo), extension);
+        if (usuario.getFoto() != null && !usuario.getFoto().equals(ruta)) {
+            fotoAlmacen.borrar(usuario.getFoto());
+        }
+        usuario.setFoto(ruta);
+        return aRespuesta(usuarioRepository.save(usuario));
+    }
+
+    public FotoArchivo obtenerFoto(Long id) {
+        Usuario usuario = buscar(id);
+        byte[] contenido = usuario.getFoto() == null ? null : fotoAlmacen.leer(usuario.getFoto());
+        if (contenido == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La cuenta no tiene foto");
+        }
+        return new FotoArchivo(contenido, usuario.getFoto());
+    }
+
     public void cambiarContrasena(Long id, CambiarContrasenaRequest datos) {
         Usuario usuario = buscar(id);
 
@@ -143,6 +197,52 @@ public class UsuarioService {
         usuarioRepository.save(usuario);
     }
 
+    public RecuperacionResponse solicitarRecuperacion(RecuperacionRequest datos) {
+        if (datos == null || vacio(datos.correo())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ingresa tu correo");
+        }
+        Optional<Usuario> cuenta = usuarioRepository.findByCorreo(limpiarCorreo(datos.correo()));
+        if (cuenta.isEmpty()) {
+            return new RecuperacionResponse(MENSAJE_RECUPERACION, null, MINUTOS_CODIGO);
+        }
+
+        String codigo = String.format("%06d", azar.nextInt(1_000_000));
+        Usuario usuario = cuenta.get();
+        usuario.setCodigoRecuperacion(passwordEncoder.encode(codigo));
+        usuario.setCodigoVence(LocalDateTime.now().plusMinutes(MINUTOS_CODIGO));
+        usuario.setIntentosRecuperacion(0);
+        usuarioRepository.save(usuario);
+        return new RecuperacionResponse(MENSAJE_RECUPERACION, codigo, MINUTOS_CODIGO);
+    }
+
+    public void confirmarRecuperacion(ConfirmarRecuperacionRequest datos) {
+        if (datos == null || vacio(datos.correo()) || vacio(datos.codigo())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ingresa tu correo y el código");
+        }
+        Usuario usuario = usuarioRepository.findByCorreo(limpiarCorreo(datos.correo()))
+                .filter(u -> u.getCodigoRecuperacion() != null)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "El código no es válido"));
+
+        if (usuario.getCodigoVence() == null || usuario.getCodigoVence().isBefore(LocalDateTime.now())) {
+            borrarCodigo(usuario);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El código venció. Pide uno nuevo");
+        }
+        if (!passwordEncoder.matches(datos.codigo().trim(), usuario.getCodigoRecuperacion())) {
+            int intentos = (usuario.getIntentosRecuperacion() == null ? 0 : usuario.getIntentosRecuperacion()) + 1;
+            if (intentos >= INTENTOS_MAXIMOS) {
+                borrarCodigo(usuario);
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Demasiados intentos. Pide un código nuevo");
+            }
+            usuario.setIntentosRecuperacion(intentos);
+            usuarioRepository.save(usuario);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El código no es válido");
+        }
+        validarContrasena(datos.nueva());
+
+        usuario.setContrasena(passwordEncoder.encode(datos.nueva()));
+        borrarCodigo(usuario);
+    }
+
     public void eliminar(Long id) {
         Usuario usuario = buscar(id);
 
@@ -154,11 +254,64 @@ public class UsuarioService {
         }
 
         usuarioRepository.delete(usuario);
+        fotoAlmacen.borrar(usuario.getFoto());
     }
 
     private Usuario buscar(Long id) {
         return usuarioRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuario no encontrado"));
+    }
+
+    private void validarAdministrador(Long adminId) {
+        boolean esAdministrador = adminId != null && usuarioRepository.findById(adminId)
+                .map(usuario -> RolId.ADMINISTRADOR.equals(usuario.getRolId()))
+                .orElse(false);
+        if (!esAdministrador) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo un administrador puede gestionar cuentas internas");
+        }
+    }
+
+    private void validarCuentaNueva(String nombre, String rut, String correo, String contrasena) {
+        if (vacio(nombre) || vacio(rut) || vacio(correo)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nombre, RUT y correo son obligatorios");
+        }
+        validarNombreYCorreo(nombre, correo);
+        if (!Rut.valido(rut)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "RUT no válido");
+        }
+        validarContrasena(contrasena);
+        if (usuarioRepository.existsByCorreo(limpiarCorreo(correo))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una cuenta con este correo");
+        }
+        if (buscarPorRut(rut).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una cuenta con este RUT");
+        }
+    }
+
+    private Usuario nuevaCuenta(String nombre, String rut, String correo, String contrasena, Long rolId, String empresa) {
+        return Usuario.builder()
+                .nombre(nombre.trim())
+                .rut(rut.trim().toUpperCase())
+                .correo(limpiarCorreo(correo))
+                .contrasena(passwordEncoder.encode(contrasena))
+                .rolId(rolId)
+                .empresaCodigo(empresa)
+                .build();
+    }
+
+    private void borrarCodigo(Usuario usuario) {
+        usuario.setCodigoRecuperacion(null);
+        usuario.setCodigoVence(null);
+        usuario.setIntentosRecuperacion(null);
+        usuarioRepository.save(usuario);
+    }
+
+    private byte[] leerBytes(MultipartFile archivo) {
+        try {
+            return archivo.getBytes();
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No se pudo leer la imagen");
+        }
     }
 
     private void validarNombreYCorreo(String nombre, String correo) {
@@ -189,17 +342,27 @@ public class UsuarioService {
         }
     }
 
+    private String nombreDelRol(Long rolId) {
+        RolDto rol = rolClient.obtener(rolId);
+        return rol != null ? rol.nombre() : "";
+    }
+
     private UsuarioResponse aRespuesta(Usuario usuario) {
-        RolDto rol = rolClient.obtener(usuario.getRolId());
+        return aRespuesta(usuario, nombreDelRol(usuario.getRolId()));
+    }
+
+    private UsuarioResponse aRespuesta(Usuario usuario, String nombreRol) {
         return new UsuarioResponse(
                 usuario.getId(),
                 usuario.getNombre(),
                 usuario.getRut(),
                 usuario.getCorreo(),
                 usuario.getRolId(),
-                rol != null ? rol.nombre() : "",
+                nombreRol,
                 usuario.getCorreoSecundario(),
-                usuario.getTelefono()
+                usuario.getTelefono(),
+                usuario.getEmpresaCodigo(),
+                usuario.getFoto()
         );
     }
 

@@ -12,6 +12,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class DatosIniciales implements CommandLineRunner {
 
+    static final String ADMINISTRADOR = "Administrador PagoFlex";
+
     private final RolRepository rolRepository;
 
     @Override
@@ -20,8 +22,13 @@ public class DatosIniciales implements CommandLineRunner {
             rolRepository.saveAll(List.of(
                     Rol.builder().nombre("Usuario final").build(),
                     Rol.builder().nombre("Ejecutivo de empresa").build(),
-                    Rol.builder().nombre("Agente PagoFlex").build()
+                    Rol.builder().nombre("Agente PagoFlex").build(),
+                    Rol.builder().nombre(ADMINISTRADOR).build()
             ));
+            return;
+        }
+        if (!rolRepository.existsByNombre(ADMINISTRADOR)) {
+            rolRepository.save(Rol.builder().nombre(ADMINISTRADOR).build());
         }
     }
 }

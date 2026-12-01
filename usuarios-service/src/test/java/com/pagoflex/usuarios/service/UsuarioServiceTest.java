@@ -52,6 +52,9 @@ class UsuarioServiceTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
+    @Mock
+    private FotoAlmacen fotoAlmacen;
+
     @InjectMocks
     private UsuarioService usuarioService;
 

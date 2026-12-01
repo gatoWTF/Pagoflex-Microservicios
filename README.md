@@ -8,9 +8,11 @@ App Android: [gatoWTF/PagoFlex](https://github.com/gatoWTF/PagoFlex).
 |---|---|---|---|
 | `eureka-server` | 8761 | — | Registro y descubrimiento de servicios |
 | `api-gateway` | 8080 | — | Entrada única de la app |
-| `roles-service` | 8081 | `pagoflex_roles` | Roles de las cuentas |
-| `usuarios-service` | 8082 | `pagoflex_usuarios` | Cuentas, inicio de sesión y perfil |
+| `roles-service` | 8081 | `pagoflex_roles` | Los 4 roles: usuario final, ejecutivo, agente y administrador |
+| `usuarios-service` | 8082 | `pagoflex_usuarios` | Cuentas, inicio de sesión, perfil, foto, recuperación de contraseña y cuentas internas |
 | `compromisos-service` | 8083 | `pagoflex_compromisos` | Compromisos, pagos, comprobantes y reportes |
+
+Las fotos de perfil se guardan como archivo en `usuarios-service/fotos-perfil/` y la tabla `usuarios` guarda su ruta en la columna `foto`.
 
 ## Cómo encenderlos
 

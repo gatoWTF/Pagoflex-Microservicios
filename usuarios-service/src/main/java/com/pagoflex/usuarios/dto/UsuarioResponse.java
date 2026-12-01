@@ -8,6 +8,8 @@ public record UsuarioResponse(
         Long rolId,
         String rolNombre,
         String correoSecundario,
-        String telefono
+        String telefono,
+        String empresaCodigo,
+        String foto
 ) {
 }

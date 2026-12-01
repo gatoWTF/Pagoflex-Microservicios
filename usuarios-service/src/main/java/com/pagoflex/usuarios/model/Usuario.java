@@ -12,6 +12,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.time.LocalDateTime;
+
 @Entity
 @Table(name = "usuarios")
 @Getter
@@ -45,4 +47,19 @@ public class Usuario {
 
     @Column(length = 20)
     private String telefono;
+
+    @Column(name = "empresa_codigo", length = 10)
+    private String empresaCodigo;
+
+    @Column(length = 200)
+    private String foto;
+
+    @Column(name = "codigo_recuperacion", length = 100)
+    private String codigoRecuperacion;
+
+    @Column(name = "codigo_vence")
+    private LocalDateTime codigoVence;
+
+    @Column(name = "intentos_recuperacion")
+    private Integer intentosRecuperacion;
 }
