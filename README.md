@@ -12,7 +12,11 @@ App Android: [gatoWTF/PagoFlex](https://github.com/gatoWTF/PagoFlex).
 | `usuarios-service` | 8082 | `pagoflex_usuarios` | Cuentas, inicio de sesión, perfil, foto, recuperación de contraseña y cuentas internas |
 | `compromisos-service` | 8083 | `pagoflex_compromisos` | Compromisos, pagos, comprobantes y reportes |
 
-Las fotos de perfil se guardan como archivo en `usuarios-service/fotos-perfil/` y la tabla `usuarios` guarda su ruta en la columna `foto`.
+Las fotos de perfil se guardan como archivo en el servidor (`usuarios-service/fotos-perfil/`) y la tabla `usuarios` guarda solo su URL en la columna `foto`, por ejemplo `/api/usuarios/fotos/usuario_1.jpg`. La app descarga la imagen desde esa URL a través del Gateway. Al subir una foto nueva se borra el archivo anterior.
+
+Las contraseñas se guardan cifradas con BCrypt. El administrador crea las cuentas de ejecutivos y agentes con `POST /api/usuarios/internos`, y la recuperación de contraseña entrega un código de 6 dígitos con `POST /api/usuarios/recuperacion` (el envío por correo está simulado).
+
+**Cuentas de ejemplo** (se crean solas al encender `usuarios-service`): `crojas@correo.ejemplo` (usuario final), `chenriquez@creditoandino.ejemplo` (ejecutivo), `alagos@pagoflex.ejemplo` (agente) y `admin@pagoflex.ejemplo` (administrador).
 
 ## Cómo encenderlos
 
