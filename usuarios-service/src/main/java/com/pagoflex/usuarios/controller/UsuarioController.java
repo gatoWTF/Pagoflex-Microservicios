@@ -107,15 +107,15 @@ public class UsuarioController {
     }
 
     @PutMapping(value = "/{id}/foto", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Operation(summary = "Sube la foto de perfil al servidor y guarda su ruta en la base")
+    @Operation(summary = "Sube la foto de perfil al servidor y guarda solo su URL en la base")
     public UsuarioResponse guardarFoto(@PathVariable Long id, @RequestPart("archivo") MultipartFile archivo) {
         return usuarioService.guardarFoto(id, archivo);
     }
 
-    @GetMapping("/{id}/foto")
-    @Operation(summary = "Descarga la foto de perfil")
-    public ResponseEntity<byte[]> obtenerFoto(@PathVariable Long id) {
-        FotoArchivo foto = usuarioService.obtenerFoto(id);
+    @GetMapping("/fotos/{archivo}")
+    @Operation(summary = "Entrega la imagen de la URL guardada en la cuenta")
+    public ResponseEntity<byte[]> obtenerFoto(@PathVariable String archivo) {
+        FotoArchivo foto = usuarioService.obtenerFoto(archivo);
         MediaType tipo = MediaTypeFactory.getMediaType(foto.ruta()).orElse(MediaType.IMAGE_JPEG);
         return ResponseEntity.ok().contentType(tipo).body(foto.contenido());
     }

@@ -46,6 +46,7 @@ public class UsuarioService {
     static final int MINUTOS_CODIGO = 10;
     static final int INTENTOS_MAXIMOS = 5;
     static final long TAMANO_MAXIMO_FOTO = 2L * 1024 * 1024;
+    static final String URL_FOTOS = "/api/usuarios/fotos/";
     static final String MENSAJE_RECUPERACION = "Si el correo está registrado, te enviamos un código de verificación";
 
     private final UsuarioRepository usuarioRepository;
@@ -165,21 +166,25 @@ public class UsuarioService {
         }
 
         String extension = "image/png".equals(tipo) ? "png" : "jpg";
-        String ruta = fotoAlmacen.guardar(usuario.getId(), leerBytes(archivo), extension);
-        if (usuario.getFoto() != null && !usuario.getFoto().equals(ruta)) {
-            fotoAlmacen.borrar(usuario.getFoto());
+        String nombre = fotoAlmacen.guardar(usuario.getId(), leerBytes(archivo), extension);
+        String url = URL_FOTOS + nombre;
+        if (usuario.getFoto() != null && !usuario.getFoto().equals(url)) {
+            fotoAlmacen.borrar(nombreDelArchivo(usuario.getFoto()));
         }
-        usuario.setFoto(ruta);
+        usuario.setFoto(url);
         return aRespuesta(usuarioRepository.save(usuario));
     }
 
-    public FotoArchivo obtenerFoto(Long id) {
-        Usuario usuario = buscar(id);
-        byte[] contenido = usuario.getFoto() == null ? null : fotoAlmacen.leer(usuario.getFoto());
+    public FotoArchivo obtenerFoto(String nombre) {
+        byte[] contenido = fotoAlmacen.leer(nombre);
         if (contenido == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La cuenta no tiene foto");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "La foto no existe");
         }
-        return new FotoArchivo(contenido, usuario.getFoto());
+        return new FotoArchivo(contenido, nombre);
+    }
+
+    private String nombreDelArchivo(String url) {
+        return url == null ? null : url.substring(url.lastIndexOf('/') + 1);
     }
 
     public void cambiarContrasena(Long id, CambiarContrasenaRequest datos) {
@@ -254,7 +259,7 @@ public class UsuarioService {
         }
 
         usuarioRepository.delete(usuario);
-        fotoAlmacen.borrar(usuario.getFoto());
+        fotoAlmacen.borrar(nombreDelArchivo(usuario.getFoto()));
     }
 
     private Usuario buscar(Long id) {

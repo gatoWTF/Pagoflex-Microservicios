@@ -117,95 +117,102 @@ class FotoPerfilTest {
     }
 
     @Test
-    void guardarFoto_jpg_guardaLaRutaEnLaCuenta() {
+    void guardarFoto_jpg_guardaSoloLaUrlEnLaCuenta() {
         Usuario cuenta = camila(null);
         when(usuarioRepository.findById(1L)).thenReturn(Optional.of(cuenta));
-        when(fotoAlmacen.guardar(any(), any(), any())).thenReturn("fotos-perfil/usuario_1.jpg");
+        when(fotoAlmacen.guardar(any(), any(), any())).thenReturn("usuario_1.jpg");
         when(usuarioRepository.save(cuenta)).thenReturn(cuenta);
 
         UsuarioResponse resultado = usuarioService.guardarFoto(1L, imagen("image/jpeg", 10));
 
-        assertEquals("fotos-perfil/usuario_1.jpg", cuenta.getFoto());
-        assertEquals("fotos-perfil/usuario_1.jpg", resultado.foto());
+        assertEquals("/api/usuarios/fotos/usuario_1.jpg", cuenta.getFoto());
+        assertEquals("/api/usuarios/fotos/usuario_1.jpg", resultado.foto());
         verify(fotoAlmacen, never()).borrar(any());
     }
 
     @Test
     void guardarFoto_pngQueReemplazaUnJpg_borraElArchivoAnterior() {
-        Usuario cuenta = camila("fotos-perfil/usuario_1.jpg");
+        Usuario cuenta = camila("/api/usuarios/fotos/usuario_1.jpg");
         when(usuarioRepository.findById(1L)).thenReturn(Optional.of(cuenta));
-        when(fotoAlmacen.guardar(any(), any(), any())).thenReturn("fotos-perfil/usuario_1.png");
+        when(fotoAlmacen.guardar(any(), any(), any())).thenReturn("usuario_1.png");
         when(usuarioRepository.save(cuenta)).thenReturn(cuenta);
 
         usuarioService.guardarFoto(1L, imagen("image/png", 10));
 
-        verify(fotoAlmacen).borrar("fotos-perfil/usuario_1.jpg");
-        assertEquals("fotos-perfil/usuario_1.png", cuenta.getFoto());
+        verify(fotoAlmacen).borrar("usuario_1.jpg");
+        assertEquals("/api/usuarios/fotos/usuario_1.png", cuenta.getFoto());
     }
 
     @Test
-    void obtenerFoto_sinFoto_lanzaNoEncontrado() {
-        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(camila(null)));
+    void guardarFoto_conLaMismaUrl_noBorraElArchivoNuevo() {
+        Usuario cuenta = camila("/api/usuarios/fotos/usuario_1.jpg");
+        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(cuenta));
+        when(fotoAlmacen.guardar(any(), any(), any())).thenReturn("usuario_1.jpg");
+        when(usuarioRepository.save(cuenta)).thenReturn(cuenta);
 
-        ResponseStatusException error = esperarError(() -> usuarioService.obtenerFoto(1L));
+        usuarioService.guardarFoto(1L, imagen("image/jpeg", 10));
+
+        verify(fotoAlmacen, never()).borrar(any());
+    }
+
+    @Test
+    void obtenerFoto_inexistente_lanzaNoEncontrado() {
+        when(fotoAlmacen.leer("usuario_9.jpg")).thenReturn(null);
+
+        ResponseStatusException error = esperarError(() -> usuarioService.obtenerFoto("usuario_9.jpg"));
 
         assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
-    }
-
-    @Test
-    void obtenerFoto_conArchivoPerdido_lanzaNoEncontrado() {
-        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(camila("fotos-perfil/usuario_1.jpg")));
-        when(fotoAlmacen.leer("fotos-perfil/usuario_1.jpg")).thenReturn(null);
-
-        ResponseStatusException error = esperarError(() -> usuarioService.obtenerFoto(1L));
-
-        assertEquals("La cuenta no tiene foto", error.getReason());
+        assertEquals("La foto no existe", error.getReason());
     }
 
     @Test
     void obtenerFoto_conArchivo_devuelveSusBytes() {
         byte[] contenido = {1, 2, 3};
-        when(usuarioRepository.findById(1L)).thenReturn(Optional.of(camila("fotos-perfil/usuario_1.jpg")));
-        when(fotoAlmacen.leer("fotos-perfil/usuario_1.jpg")).thenReturn(contenido);
+        when(fotoAlmacen.leer("usuario_1.jpg")).thenReturn(contenido);
 
-        FotoArchivo foto = usuarioService.obtenerFoto(1L);
+        FotoArchivo foto = usuarioService.obtenerFoto("usuario_1.jpg");
 
         assertArrayEquals(contenido, foto.contenido());
-        assertEquals("fotos-perfil/usuario_1.jpg", foto.ruta());
+        assertEquals("usuario_1.jpg", foto.ruta());
     }
 
     @Test
     void eliminarCuenta_conFoto_borraTambienElArchivo() {
-        Usuario cuenta = camila("fotos-perfil/usuario_1.jpg");
+        Usuario cuenta = camila("/api/usuarios/fotos/usuario_1.jpg");
         when(usuarioRepository.findById(1L)).thenReturn(Optional.of(cuenta));
         when(compromisoClient.tieneCuotasPorPagar("15.834.207-3")).thenReturn(false);
 
         usuarioService.eliminar(1L);
 
-        verify(fotoAlmacen).borrar("fotos-perfil/usuario_1.jpg");
+        verify(fotoAlmacen).borrar("usuario_1.jpg");
     }
 
     @Test
     void almacen_guardaLeeYBorraEnDisco() {
-        String carpeta = carpetaTemporal.resolve("fotos").toString();
-        FotoAlmacen almacen = new FotoAlmacen(carpeta);
+        Path carpeta = carpetaTemporal.resolve("fotos");
+        FotoAlmacen almacen = new FotoAlmacen(carpeta.toString());
 
-        String ruta = almacen.guardar(7L, new byte[]{4, 5}, "jpg");
+        String nombre = almacen.guardar(7L, new byte[]{4, 5}, "jpg");
 
-        assertEquals(carpeta + "/usuario_7.jpg", ruta);
-        assertArrayEquals(new byte[]{4, 5}, almacen.leer(ruta));
-        almacen.borrar(ruta);
-        assertFalse(Files.exists(Path.of(ruta)));
-        assertNull(almacen.leer(ruta));
+        assertEquals("usuario_7.jpg", nombre);
+        assertTrue(Files.exists(carpeta.resolve("usuario_7.jpg")));
+        assertArrayEquals(new byte[]{4, 5}, almacen.leer(nombre));
+        almacen.borrar(nombre);
+        assertFalse(Files.exists(carpeta.resolve("usuario_7.jpg")));
+        assertNull(almacen.leer(nombre));
     }
 
     @Test
-    void almacen_borrarSinRuta_noHaceNada() {
-        FotoAlmacen almacen = new FotoAlmacen(carpetaTemporal.toString());
+    void almacen_conNombreInvalido_noLeeNiBorra() throws IOException {
+        Path secreto = Files.writeString(carpetaTemporal.resolve("secreto.txt"), "x");
+        FotoAlmacen almacen = new FotoAlmacen(carpetaTemporal.resolve("fotos").toString());
 
+        assertNull(almacen.leer("../secreto.txt"));
+        assertNull(almacen.leer(null));
+        almacen.borrar("../secreto.txt");
         almacen.borrar(null);
 
-        assertTrue(Files.exists(carpetaTemporal));
+        assertTrue(Files.exists(secreto));
     }
 
     @Test
@@ -219,18 +226,20 @@ class FotoPerfilTest {
     }
 
     @Test
-    void almacen_leerUnaCarpeta_devuelveNada() {
+    void almacen_leerUnaCarpeta_devuelveNada() throws IOException {
+        Files.createDirectory(carpetaTemporal.resolve("usuario_3.jpg"));
         FotoAlmacen almacen = new FotoAlmacen(carpetaTemporal.toString());
 
-        assertNull(almacen.leer(carpetaTemporal.toString()));
+        assertNull(almacen.leer("usuario_3.jpg"));
     }
 
     @Test
     void almacen_borrarUnaCarpetaConArchivos_lanzaError() throws IOException {
-        Files.createFile(carpetaTemporal.resolve("dentro.jpg"));
+        Path carpeta = Files.createDirectory(carpetaTemporal.resolve("usuario_4.jpg"));
+        Files.createFile(carpeta.resolve("dentro.jpg"));
         FotoAlmacen almacen = new FotoAlmacen(carpetaTemporal.toString());
 
-        ResponseStatusException error = esperarError(() -> almacen.borrar(carpetaTemporal.toString()));
+        ResponseStatusException error = esperarError(() -> almacen.borrar("usuario_4.jpg"));
 
         assertEquals("No se pudo borrar la foto", error.getReason());
     }

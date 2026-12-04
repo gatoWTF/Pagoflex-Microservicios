@@ -149,9 +149,9 @@ class UsuarioControllerTest {
     @Test
     void obtenerFoto_jpg_respondeLaImagenComoJpeg() {
         byte[] contenido = {1, 2, 3};
-        when(usuarioService.obtenerFoto(1L)).thenReturn(new FotoArchivo(contenido, "fotos-perfil/usuario_1.jpg"));
+        when(usuarioService.obtenerFoto("usuario_1.jpg")).thenReturn(new FotoArchivo(contenido, "usuario_1.jpg"));
 
-        ResponseEntity<byte[]> respuesta = usuarioController.obtenerFoto(1L);
+        ResponseEntity<byte[]> respuesta = usuarioController.obtenerFoto("usuario_1.jpg");
 
         assertEquals(MediaType.IMAGE_JPEG, respuesta.getHeaders().getContentType());
         assertArrayEquals(contenido, respuesta.getBody());
@@ -159,9 +159,9 @@ class UsuarioControllerTest {
 
     @Test
     void obtenerFoto_png_respondeLaImagenComoPng() {
-        when(usuarioService.obtenerFoto(1L)).thenReturn(new FotoArchivo(new byte[]{9}, "fotos-perfil/usuario_1.png"));
+        when(usuarioService.obtenerFoto("usuario_1.png")).thenReturn(new FotoArchivo(new byte[]{9}, "usuario_1.png"));
 
-        ResponseEntity<byte[]> respuesta = usuarioController.obtenerFoto(1L);
+        ResponseEntity<byte[]> respuesta = usuarioController.obtenerFoto("usuario_1.png");
 
         assertEquals(MediaType.IMAGE_PNG, respuesta.getHeaders().getContentType());
     }
